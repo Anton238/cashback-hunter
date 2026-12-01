@@ -10,5 +10,4 @@ INSERT OR IGNORE INTO banks (name, selection_limit) VALUES
   ('МТС', 3),
   ('Уралсиб', 3),
   ('ОТП', 4),
-  ('Miles', 4),
-  ('WB Банк', 3);
+  ('WB Банк', 4);
