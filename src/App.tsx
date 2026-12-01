@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiBanks, apiCashback, apiCategories, type Bank, type CashbackEntry, type Category, recognize, saveCorrection, apiPush, apiDisplaySettings, type DisplaySettings } from './lib/api';
 import { getThreeMonths } from './lib/months';
 import { usePush } from './hooks/usePush';
-import { optimize, type Offer } from './lib/optimizer';
+import { appendUniqueOffers, optimize, type Offer } from './lib/optimizer';
 import { bankPriority, categoryPriority, rateClass, priorityCompare } from './lib/presentation';
 import { BankMark } from './components/BankMark';
 import { CategoryMark } from './components/CategoryMark';
@@ -78,7 +78,7 @@ export function App({ onLock }: { onLock: () => void }) {
         if (!parsed.length) throw new Error('На скриншоте не найдены категории. Попробуйте другое фото или добавьте их вручную.');
         setPhotos(old => [...old, { id: photoId, name: file.name, bankId: detectedBank, suggestedBankId: result.suggestedBankId }]);
         if (firstBank === undefined) { firstBank = detectedBank; setReviewBank(detectedBank); }
-        setOffers(old => [...old, ...parsed]);
+        setOffers(old => appendUniqueOffers(old, parsed));
         setPendingFiles(old => old.filter(f => f !== file));
       } catch (e) {
         failures.push(`${file.name}: ${(e as Error).message}`);
@@ -89,7 +89,8 @@ export function App({ onLock }: { onLock: () => void }) {
     setBusy('');
   }
   function distribute() {
-    const picked = optimize(offers.filter(o => o.category.trim()), limits);
+    const bankNames = Object.fromEntries(banks.map(b => [b.id, b.name]));
+    const picked = optimize(offers.filter(o => o.category.trim()), limits, bankNames);
     setOffers(old => old.map(o => ({ ...o, selected: picked.has(o.id) })));
     setReviewBank(offers[0]?.bankId ?? 0);
   }
