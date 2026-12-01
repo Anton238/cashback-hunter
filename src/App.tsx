@@ -32,6 +32,7 @@ export function App({ onLock }: { onLock: () => void }) {
   const [displaySettings, setDisplaySettings] = useState<DisplaySettings>({ bankIds: [], categoryIds: [] });
   const [settingsLoading, setSettingsLoading] = useState(true), [settingsSaving, setSettingsSaving] = useState(false), [settingsReady, setSettingsReady] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [uploadBankId, setUploadBankId] = useState<number>(0);
   const [photos, setPhotos] = useState<{ id: string; name: string; bankId: number; suggestedBankId: number | null }[]>([]);
   const [dataStatus, setDataStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [dataError, setDataError] = useState('');
@@ -62,25 +63,30 @@ export function App({ onLock }: { onLock: () => void }) {
   function edit(id: string, patch: Partial<Offer>) { setOffers(prev => prev.map(o => o.id === id ? { ...o, ...patch } : o)); }
   async function upload(files: File[]) {
     if (!files?.length) return;
-    setBusy('Читаем скриншоты…'); setError('');
-    let currentFile = '';
-    try {
-      let firstBank: number | undefined;
-      for (const file of Array.from(files)) {
-        currentFile = file.name;
+    setError('');
+    const failures: string[] = [];
+    let firstBank: number | undefined;
+    const batch = Array.from(files);
+    for (const [index, file] of batch.entries()) {
+      setBusy(`Читаем скриншот ${index + 1} из ${batch.length}…`);
+      try {
         if (file.size > 3_500_000 || !/image\/(jpeg|png|webp)/.test(file.type)) throw new Error('Поддерживаются JPEG, PNG и WebP до 3,5 МБ.');
-        const result = await recognize(await fileToData(file));
+        const result = await recognize(await fileToData(file), uploadBankId || undefined);
         const photoId = uid();
-        const detectedBank = result.bankId ?? 0;
+        const detectedBank = uploadBankId || result.bankId || 0;
         const parsed = result.items.filter(x => x && typeof x.category === 'string' && Number.isFinite(Number(x.percentage)) && Number(x.percentage) >= 0 && Number(x.percentage) <= 100).map(x => ({ id: uid(), bankId: detectedBank, photoId, category: x.category.trim(), suggestedCategory: x.category.trim(), name: String(x.name ?? x.category), percentage: Number(x.percentage), notes: String(x.notes ?? ''), selected: true }));
         if (!parsed.length) throw new Error('На скриншоте не найдены категории. Попробуйте другое фото или добавьте их вручную.');
-        setPhotos(old => [...old, { id: photoId, name: file.name, bankId: detectedBank, suggestedBankId: result.bankId }]);
+        setPhotos(old => [...old, { id: photoId, name: file.name, bankId: detectedBank, suggestedBankId: result.suggestedBankId }]);
         if (firstBank === undefined) { firstBank = detectedBank; setReviewBank(detectedBank); }
         setOffers(old => [...old, ...parsed]);
         setPendingFiles(old => old.filter(f => f !== file));
+      } catch (e) {
+        failures.push(`${file.name}: ${(e as Error).message}`);
       }
-      if (firstBank !== undefined) setReviewBank(firstBank);
-    } catch (e) { setError(`${currentFile ? `${currentFile}: ` : ''}${(e as Error).message}`); } finally { setBusy(''); }
+    }
+    if (firstBank !== undefined) setReviewBank(firstBank);
+    if (failures.length) setError(`Не обработано ${failures.length} из ${batch.length}: ${failures.join(' ')}`);
+    setBusy('');
   }
   function distribute() {
     const picked = optimize(offers.filter(o => o.category.trim()), limits);
@@ -135,6 +141,7 @@ export function App({ onLock }: { onLock: () => void }) {
         <div className="panel"><label>Месяц<select value={monthIndex === 0 ? 1 : monthIndex} onChange={e => setMonthIndex(Number(e.target.value))}><option value={1}>{months[1].label}</option><option value={2}>{months[2].label}</option></select></label></div>
         <section className="panel" aria-label="Скриншоты">
           <div className="upload-heading"><strong>Скриншоты</strong><span aria-live="polite">Выбрано: {pendingFiles.length}</span></div>
+          <div className="bank-field"><span>Банк для этих скриншотов</span><BankPicker banks={banks} value={uploadBankId} onChange={setUploadBankId} allowEmpty emptyLabel="Определить автоматически"/><small className="hint">Выберите банк, если загружаете несколько скриншотов одного банка.</small></div>
           <label className="upload"><span>＋</span><strong>{pendingFiles.length ? 'Добавить ещё фото' : 'Выбрать фото'}</strong><small>JPEG, PNG, WebP · до 3,5 МБ каждое</small><input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={e => { const files = Array.from(e.currentTarget.files ?? []); e.currentTarget.value = ''; if (files.length) { setPendingFiles(old => [...old, ...files]); setError(''); } }} disabled={!!busy}/></label>
           {pendingFiles.length > 0 && <div className="pending-files">{pendingFiles.map((file, i) => <div key={`${file.name}-${i}`}><span>{file.name}</span><button type="button" aria-label={`Удалить ${file.name}`} disabled={!!busy} onClick={() => setPendingFiles(old => old.filter((_, index) => index !== i))}>×</button></div>)}</div>}
           <button className="primary" disabled={!!busy || !pendingFiles.length} onClick={() => upload(pendingFiles)}>Распознать{pendingFiles.length > 0 && ` · ${pendingFiles.length}`}</button>

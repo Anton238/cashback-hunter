@@ -96,7 +96,7 @@ app.post('/api/recognize', async (c) => {
       const percent = typeof row.percentage === 'string' ? Number(row.percentage.replace('%', '').replace(',', '.').trim()) : row.percentage;
       return { ...row, percentage: percent, notes: typeof row.notes === 'string' ? row.notes : '', ...(correctionMap.has(key) ? { category: correctionMap.get(key) } : specificCategory ? { category: specificCategory } : {}) };
     });
-    return c.json({ bankId: predictedBank, items: corrected });
+    return c.json({ bankId: effectiveBank, suggestedBankId: predictedBank, items: corrected });
     } catch (error) {
       lastError = error;
       if (error instanceof Error && /3036|rate.?limit|quota|neurons/i.test(error.message)) break;
